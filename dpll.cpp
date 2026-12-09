@@ -100,7 +100,7 @@ void unitPropergate(list<clause> &clauses, list<variable> &variables, stack<call
     }
 };
 
-void backtrack(list<clause> &clauses, list<variable> &variables, stack<callStackTuple> &callStack) {
+bool backtrack(list<clause> &clauses, list<variable> &variables, stack<callStackTuple> &callStack) {
     while(!callStack.empty() && callStack.top().status == 'f') {
        callStackTuple t = callStack.top(); 
        for (variable &v : variables) {
@@ -112,8 +112,7 @@ void backtrack(list<clause> &clauses, list<variable> &variables, stack<callStack
       for (clause &c : clauses) {
         if (c.sat == t.id) {
             c.sat = 0;
-        }
-        if (contains(c.vars, t.id)) {
+        } else if (contains(c.vars, t.id)) {
             c.active.push_back(t.id);
         } else if (contains(c.vars, -t.id)) {
             c.active.push_back(-t.id);
@@ -132,31 +131,30 @@ void backtrack(list<clause> &clauses, list<variable> &variables, stack<callStack
                     v.value = 0;
                     for (int &c : v.posOccurences) {
                         for (clause &cl : clauses) {
-                            if (cl.id == c) {
-                                cl.sat = 0;
+                            if (cl.id == c && cl.sat == 0) {
                                 cl.active.remove(-v.id);
                             }
                         }
                     }
                     for (int &c : v.negOccurences) {
                         for (clause &cl : clauses){
-                            if (cl.id == c) {
-                                cl.sat =v.id;
+                            if (cl.id == c && cl.sat == 0) {
+                                cl.sat = v.id;
                             }
-                        }                    }
+                        }                   
+                     }
                 } else if (v.value == 0) {
                     v.value = 1;
                     for (int &c : v.negOccurences) {
                         for (clause &cl : clauses) {
-                            if (cl.id == c) {
-                                cl.sat = 0;
+                            if (cl.id == c && cl.sat == 0) {
                                 cl.active.remove(v.id);
                             }
                         }
                     }
                     for (int &c : v.posOccurences) {
-                        for (clause &cl : clauses){
-                            if (cl.id == c) {
+                        for (clause &cl : clauses) {
+                            if (cl.id == c && cl.sat == 0) {
                                 cl.sat = -v.id;
                             }
                         }
@@ -167,7 +165,10 @@ void backtrack(list<clause> &clauses, list<variable> &variables, stack<callStack
         }
     callStackTuple t2 = {id, 'f'};
     callStack.push(t2);
+    } else {
+        return false;
     }
+    return true;
 }
 
 void tryAssign(list<clause> &clauses, list<variable> &variables, stack<callStackTuple> &callStack) {
@@ -178,14 +179,14 @@ void tryAssign(list<clause> &clauses, list<variable> &variables, stack<callStack
             v.value = 1;
             for (int &c : v.posOccurences) {
                 for (clause &cl : clauses) {
-                    if (cl.id == c) {
+                    if (cl.id == c && cl.sat == 0) {
                         cl.sat = v.id;
                     }
                 }
             }
             for (int &c : v.negOccurences) {
                 for (clause &cl : clauses){
-                    if (cl.id == c) {
+                    if (cl.id == c && cl.sat == 0) {
                         cl.active.remove(-v.id);
                     }
                 }
@@ -198,20 +199,18 @@ void tryAssign(list<clause> &clauses, list<variable> &variables, stack<callStack
 string dpll(list<clause> &clauses, list<variable> &variables, stack<callStackTuple> &callStack) {
     queue<clause> propergationQueue;
     unitPropergate(clauses, variables, callStack, propergationQueue);
-    tryAssign(clauses, variables, callStack);
-    for (clause c : clauses) {
-            if (c.sat == 0 && c.active.size() == 0) {
-                backtrack(clauses, variables, callStack);
-                break;
-            }
-        }
-    while(!callStack.empty()) {
+    
+    
+    while(true) {
       bool satisfiable = true;
       unitPropergate(clauses, variables, callStack, propergationQueue); 
       tryAssign(clauses, variables, callStack);
       for (clause c : clauses) {
             if (c.sat == 0 && c.active.size() == 0) {
-                backtrack(clauses, variables, callStack);
+                bool sat = backtrack(clauses, variables, callStack);
+                if (!sat) {
+                    return "UNSAT";
+                }
                 break;
             }
         }
@@ -226,7 +225,7 @@ string dpll(list<clause> &clauses, list<variable> &variables, stack<callStackTup
             return "SAT";
         }
     }
-   return "UNSAT";
+   
 }
 
 
@@ -307,7 +306,7 @@ int main(int argc, char *argv[]) {
     if (result == "UNSAT") {
         std::cout << "UNSAT" << std::endl;
     } else {
-        std::cout << "SAT" << std::endl;
+        
         list<int> assignments = list<int>();
         for (variable v : variables) {
             if (v.value == 0) {
@@ -316,6 +315,7 @@ int main(int argc, char *argv[]) {
                 assignments.push_back(v.id);
             }
         }
+        std::cout << "SAT" << '\n';
         for (int a : assignments) {
             std::cout << a << " ";
         }
