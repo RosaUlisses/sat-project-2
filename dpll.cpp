@@ -65,15 +65,23 @@ void clear( std::queue<clause> &q )
    std::swap( q, empty );
 }
 
-bool setVariableValue(list<variable> &variables, list<clause> &clauses, queue<clause> &propagationQueue, int id, int value) {
+clause* getClause(list<clause> &clauses, int id) {
+    for (clause &c : clauses) {
+        if (c.id == id) return &c;
+    }
+    return nullptr;
+}
+
+
+bool setOne(list<variable> &variables, list<clause> &clauses, queue<clause> &propagationQueue, int id) {
     for (variable &v : variables) {
         if (v.id == id) {
-            v.value = value;
+            v.value = 1;
             for (clause &c : clauses) {
                 
-                if (value == 1 && contains(v.posOccurences, c.id) && c.sat == 0 && contains(c.active, v.id)) {
+                if (contains(v.posOccurences, c.id) && c.sat == 0 && contains(c.active, v.id)) {
                     c.sat = v.id;
-                } else if (value == 1 &&contains(v.negOccurences, c.id) && c.sat == 0 && contains(c.active, -v.id)) {
+                } else if (contains(v.negOccurences, c.id) && c.sat == 0 && contains(c.active, -v.id)) {
                     c.active.remove(-v.id);
                     if (c.sat == 0 && c.active.size() == 1) {
                         propagationQueue.push(c);
@@ -82,9 +90,22 @@ bool setVariableValue(list<variable> &variables, list<clause> &clauses, queue<cl
                     } else if (c.active.size() == 0 && c.sat == 0) {
                         return true;
                     }
-                } else if (value == 0 && contains(v.negOccurences, c.id) && c.sat == 0 && contains(c.active, -v.id)) {
+                } 
+            }
+            break;
+        }
+    }
+    return false;
+}
+
+bool setZero (list<variable> &variables, list<clause> &clauses, queue<clause> &propagationQueue, int id) {
+     for (variable &v : variables) {
+        if (v.id == id) {
+            v.value = 0;
+            for (clause &c : clauses) {
+                 if (contains(v.negOccurences, c.id) && c.sat == 0 && contains(c.active, -v.id)) {
                     c.sat = v.id;
-                } else if (value == 0 && contains(v.posOccurences, c.id) && c.sat == 0 && contains(c.active, v.id)) {
+                } else if (contains(v.posOccurences, c.id) && c.sat == 0 && contains(c.active, v.id)) {
                     c.active.remove(v.id);
                     if (c.sat == 0 && c.active.size() == 1) {
                         propagationQueue.push(c);
@@ -122,79 +143,72 @@ void unsetVariableValue(list<variable> &variables, list<clause> &clauses, int id
 
 
 bool unitPropergate(list<clause> &clauses, list<variable> &variables, stack<callStackTuple> &callStack, queue<clause> &propergationQueue) {
-    
-        
     while(!propergationQueue.empty()) {
-        clause c = propergationQueue.front();
-            int var = c.active.front();
-            int value;
-            if (var > 0) {
-                value = 1;
-            } else {
-                value = 0;
+            int cId = propergationQueue.front().id;
+            propergationQueue.pop();
+            clause* c = getClause(clauses, cId);
+            if (!c || c->sat != 0 || c->active.empty()) {
+              continue;
             }
+            int var = c->active.front();
             int id = std::abs(var);
-            callStackTuple t;
-            t.id = id;  
-            t.status = 'f';
+            bool alreadyAssigned = false;
+            for (const variable &v : variables) {
+               if (v.id == id && v.value != -1) {
+                   alreadyAssigned = true;
+                   break;
+                }
+            }
+            if (alreadyAssigned) continue;
+            callStackTuple t = {id, 'f'};
             callStack.push(t);
-            bool conflict = setVariableValue(variables, clauses, propergationQueue, id, value);
+            bool conflict;
+            if (var > 0) {
+                conflict = setOne(variables, clauses, propergationQueue, id);
+            } else {
+                conflict = setZero(variables, clauses, propergationQueue, id);
+            }
+            
             if (conflict) {
+                clear(propergationQueue);
                 return true;
             }
-            propergationQueue.pop();
        }
     return false;
   }
 
 bool backtrack(list<clause> &clauses, list<variable> &variables, stack<callStackTuple> &callStack, queue<clause> &propagationQueue) {
+  while(true) {
     while(!callStack.empty() && callStack.top().status == 'f') {
-       callStackTuple t = callStack.top(); 
-       // std::cout << "Backtracking variable " << t.id << " with status 'f'." << std::endl;
-       unsetVariableValue(variables, clauses, t.id);
-       callStack.pop();
-    if (callStack.empty()) {
-        // std::cout << "No more variables to backtrack. The formula is unsatisfiable." << std::endl;
-        return false;
-    }
-}
-    if(!callStack.empty() && callStack.top().status == 'b') {
-        callStackTuple t = callStack.top();
-        int id = t.id;
-        // std::cout << "Backtracking variable " << t.id << " with status 'b'." << std::endl;
+        callStackTuple t = callStack.top(); 
+        // std::cout << "Backtracking variable " << t.id << " with status 'f'." << std::endl;
         unsetVariableValue(variables, clauses, t.id);
         callStack.pop();
-        clear(propagationQueue);
-        
-        for (variable &v : variables) {
-            if (v.id == t.id) {
-                if (v.value == 1) {
-                    setVariableValue(variables, clauses, propagationQueue, v.id, 0);
-                    // std::cout << "Variable " << v.id << " is now assigned the value 0." << std::endl;
-                    callStackTuple t2 = {id, 'f'};
-                    callStack.push(t2);
-                    // std::cout << "Pushing variable " << id << " with status 'f' to call stack." << std::endl;
-                } else if (v.value == 0) {
-                    setVariableValue(variables, clauses, propagationQueue, v.id, 1);
-                    // std::cout << "Variable " << v.id << " is now assigned the value 1." << std::endl;
-                    callStackTuple t2 = {id, 'f'};
-                    callStack.push(t2);
-                    // std::cout << "Pushing variable " << id << " with status 'f' to call stack." << std::endl;
-                }
-            break;
-            }
-        
-        }
-    bool conflict = unitPropergate(clauses, variables, callStack, propagationQueue);
-    if (conflict) {
+    } 
+    if (callStack.empty()) {
+        return false; // Exhausted all branches -> UNSAT
+    }
+    int id = callStack.top().id;
+    // std::cout << "Backtracking variable " << id << " with status 'b'." << std::endl;
+    unsetVariableValue(variables, clauses, id);
+    callStack.pop();
+    clear(propagationQueue);
+    // std::cout << "Pushing variable " << id << " with status 'f' to call stack." << std::end
+    callStackTuple t2 = {id, 'f'};
+    callStack.push(t2);
+    // std::cout << "Variable " << v.id << " is now assigned the value 0." << std::endl;
+    bool conflict = setZero(variables, clauses, propagationQueue, id);
+    if(!conflict) {
+        conflict = unitPropergate(clauses, variables, callStack, propagationQueue);
+    }
+    if(!conflict) {
+        return true;
+    }
+    //if (conflict) {
         // std::cout << "Found an unsatisfied clause with no active variables after backtracking. Backtracking again." << std::endl;
-        return backtrack(clauses, variables, callStack, propagationQueue);
-    }
-    }  else {
-        return false;
-        // std::cout << "No more variables to backtrack. The formula is unsatisfiable." << std::endl;
-    }
-    return true;
+        //return backtrack(clauses, variables, callStack, propagationQueue);
+    //}
+  }
 }
 
 bool tryAssign(list<clause> &clauses, list<variable> &variables, stack<callStackTuple> &callStack, queue<clause> &propagationQueue) {
@@ -202,7 +216,7 @@ bool tryAssign(list<clause> &clauses, list<variable> &variables, stack<callStack
         if (v.value == -1) {
             callStackTuple t = {v.id, 'b'};
             callStack.push(t);
-            bool conflict = setVariableValue(variables, clauses, propagationQueue, v.id, 1);
+            bool conflict = setOne(variables, clauses, propagationQueue, v.id);
             // std::cout << "Variable " << v.id << " is now assigned the value 1." << std::endl;
             if (conflict) {
                 // std::cout << "Found an unsatisfied clause with no active variables after assigning variable " << v.id << ". Backtracking." << std::endl;
@@ -212,61 +226,68 @@ bool tryAssign(list<clause> &clauses, list<variable> &variables, stack<callStack
         }
     }
     return false;
+  
 }
 
 string dpll(list<clause> &clauses, list<variable> &variables, stack<callStackTuple> &callStack) {
     queue<clause> propergationQueue;
     // std::cout << "Starting DPLL algorithm." << std::endl;
     for(clause c : clauses) {
-        if(c.sat == 0 && c.active.size() == 1) {
+        if (c.sat == 0 && c.active.size() == 1) {
             propergationQueue.push(c);
-            // std::cout << "Clause " << c.id << " is a unit clause. Adding to propagation queue." << std::endl;
-            }
-        
+        } else if (c.sat == 0 && c.active.empty()) {
+            return "UNSAT"; 
+            //std::cout << "Empty clause in input." << std::endl;
         }
-    unitPropergate(clauses, variables, callStack, propergationQueue);
+        
+    }
+    if(unitPropergate(clauses, variables, callStack, propergationQueue)) {
+        return "UNSAT";
+         //std::cout << "Contradictory Unit Clauses in input." << std::endl;
+    }
     
     
     while(true) {
-      bool conflict = false;
-      bool satisfiable = true;
-      // std::cout << "Trying to assign a variable." << std::endl;
-      conflict = tryAssign(clauses, variables, callStack, propergationQueue);
-      if (!conflict) {
-          // std::cout << "Unit propagating clauses." << std::endl;
-          conflict = unitPropergate(clauses, variables, callStack, propergationQueue);
-      }
-      if (conflict) {
-        // std::cout << "Found an unsatisfied clause with no active variables. Backtracking." << std::endl;
-        bool sat = backtrack(clauses, variables, callStack, propergationQueue);
-        if (!sat) {
-            return "UNSAT";
-        }
-      break;
-      }
-      ;
-      for (clause c : clauses) {
+        bool satisfiable = true;
+        for (const clause &c : clauses) {
             if (c.sat == 0) {
                 satisfiable = false;
                 break;
             }
         }
-      
-        for (variable v : variables) {
-            // std::cout << "Variable " << v.id << ": value = " << v.value << std::endl;
-        }
-        for (clause c : clauses) {
-            // std::cout << "Clause " << c.id << ": sat = " << c.sat << ", active = ";
-            for (int v : c.active) {
-                // std::cout << v << " ";
-            }
-            // std::cout << std::endl;
-        }
-      if(satisfiable) {
+        if (satisfiable) {
             return "SAT";
         }
+        // std::cout << "Trying to assign a variable." << std::endl;
+        bool conflict = tryAssign(clauses, variables, callStack, propergationQueue);
+        if (!conflict) {
+            // std::cout << "Unit propagating clauses." << std::endl;
+            conflict = unitPropergate(clauses, variables, callStack, propergationQueue);
+        }
+        if (conflict) {
+            // std::cout << "Found an unsatisfied clause with no active variables. Backtracking." << std::endl;
+            bool sat = backtrack(clauses, variables, callStack, propergationQueue);
+            if (!sat) {
+                return "UNSAT";
+            }
+      
+        }
+      
+      
+      
+        //for (variable v : variables) {
+            // std::cout << "Variable " << v.id << ": value = " << v.value << std::endl;
+        //}
+        //for (clause c : clauses) {
+            // std::cout << "Clause " << c.id << ": sat = " << c.sat << ", active = ";
+            //for (int v : c.active) {
+                // std::cout << v << " ";
+            //}
+            // std::cout << std::endl;
+        //}
+      
     }
-  return "UNSAT"; 
+ 
 }
 
 
